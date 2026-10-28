@@ -162,6 +162,52 @@ func (l *MyLogger) ErrorF(format string, args ...any) {
 autoenv.Load(cfg, autoenv.WithLogger(&MyLogger{}))
 ```
 
+### Explicit Names, Defaults and Validation
+
+`WithExactEnvTags()` makes an `env` tag the variable's whole name, wherever the field is nested (no prefix, no parent
+name, no case conversion); a field without an `env` tag is then read from the document alone. The `default`, `required`
+and `options` tags apply in every mode:
+
+```go
+type Config struct {
+	Stage string `env:"APP_ENV" required:"true" options:"development,production"`
+	HTTP  struct {
+		Port    int      `env:"HTTP_PORT" default:"8080"`
+		Origins []string `env:"WEB_ORIGINS" required:"true"`
+	}
+}
+
+autoenv.NewLoader(autoenv.WithExactEnvTags()).Load(&cfg)
+```
+
+A failure is a `*FieldError` naming the variable (and the document key); `errors.Is` matches `ErrMissing`,
+`ErrInvalidValue`, `ErrNotAnOption` or `ErrUnknownKey`.
+
+### Layers: Variables and Documents
+
+A value comes from, in order: the process environment, `WithVariables` (such as a `.env` file read with
+`ParseEnvFile`, without setting the environment), `WithDocument` (a decoded YAML or JSON file, by the struct tag you
+name), then the `default` tag. The library decodes no format itself, so it stays dependency-free:
+
+```go
+var document map[string]any
+_ = yaml.Unmarshal(file, &document)
+
+dotenv, _ := os.Open(".env")
+variables, _ := autoenv.ParseEnvFile(dotenv)
+
+loader := autoenv.NewLoader(
+	autoenv.WithExactEnvTags(),
+	autoenv.WithVariables(variables),
+	autoenv.WithDocument(document, "yaml"), // `yaml:"http"` holding `yaml:"port"` reads http.port
+	autoenv.WithStrictDocument(),           // a key no field reads fails with ErrUnknownKey
+)
+err := loader.Load(&cfg)
+```
+
+`loader.Export(&cfg)` turns the document into the variables that give the same settings, for a platform that takes
+variables only.
+
 ## License
 
 MIT © 2025 G3deon, Inc.

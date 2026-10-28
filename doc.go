@@ -55,5 +55,13 @@
 //	    autoenv.WithIgnore("debug"),      // Ignore specific fields
 //	)
 //
+// Explicit configuration:
+//
+// WithExactEnvTags makes an env tag the variable's whole name; the default, required and options
+// tags fill and check values; WithVariables (ParseEnvFile) and WithDocument (a decoded YAML or JSON
+// file, by a struct tag) add layers below the environment; WithStrictDocument refuses unknown keys;
+// Loader.Export turns a document into variables. Failures are *FieldError, matched with errors.Is
+// against ErrMissing, ErrInvalidValue, ErrNotAnOption and ErrUnknownKey.
+//
 // For more information and examples, visit: https://go.g3deon.com/autoenv
 package autoenv

@@ -2,6 +2,7 @@ package autoenv
 
 import (
 	"bufio"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -23,10 +24,26 @@ func (l *Loader) loadEnvFile(path string) error {
 		}
 	}(f)
 
-	scanner := bufio.NewScanner(f)
+	variables, err := ParseEnvFile(f)
+	if err != nil {
+		return err
+	}
+	for key, val := range variables {
+		if err := os.Setenv(key, val); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ParseEnvFile reads a .env file's variables without setting them, for WithVariables: KEY=value
+// lines, # comments (whole lines, or after a value outside quotes), an optional export prefix, and
+// values in matching single or double quotes, which are dropped.
+func ParseEnvFile(r io.Reader) (map[string]string, error) {
+	variables := map[string]string{}
+	scanner := bufio.NewScanner(r)
 	for scanner.Scan() {
-		line := scanner.Bytes()
-		line = trimSpaces(line)
+		line := trimSpaces(scanner.Bytes())
 		if len(line) == 0 || line[0] == '#' {
 			continue
 		}
@@ -54,12 +71,9 @@ func (l *Loader) loadEnvFile(path string) error {
 				val = val[1 : len(val)-1]
 			}
 		}
-
-		if err := os.Setenv(key, string(val)); err != nil {
-			return err
-		}
+		variables[key] = string(val)
 	}
-	return scanner.Err()
+	return variables, scanner.Err()
 }
 
 func trimSpaces(b []byte) []byte {

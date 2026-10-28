@@ -7,7 +7,12 @@ import (
 	"time"
 )
 
+var timeType = reflect.TypeOf(time.Time{})
+
 const (
+	defaultTag         = "default"
+	requiredTag        = "required"
+	optionsTag         = "options"
 	envTag             = "env"
 	jsonTag            = "json"
 	fieldPathSeparator = "."
@@ -15,7 +20,11 @@ const (
 
 type fieldInfo struct {
 	field reflect.StructField
-	name  string
+	// name is the variable's name before the prefix and case conversion; empty when only the
+	// document gives the field.
+	name string
+	// path is the field's key in the document, from the root; nil when the document cannot give it.
+	path []string
 }
 
 func isFieldIgnored(target, parent, ignore string) bool {
@@ -42,6 +51,10 @@ func joinParent(parent, child string) string {
 }
 
 func (l *Loader) getStructFields(structType reflect.Type, parent string) []fieldInfo {
+	return l.fieldsAt(structType, parent, nil)
+}
+
+func (l *Loader) fieldsAt(structType reflect.Type, parent string, path []string) []fieldInfo {
 	if structType.Kind() == reflect.Ptr {
 		structType = structType.Elem()
 	}
@@ -56,7 +69,7 @@ func (l *Loader) getStructFields(structType reflect.Type, parent string) []field
 			continue
 		}
 
-		fieldInfo := l.processStructField(field, parent)
+		fieldInfo := l.processStructField(field, parent, path)
 		if fieldInfo != nil {
 			infos = append(infos, *fieldInfo...)
 		}
@@ -64,7 +77,7 @@ func (l *Loader) getStructFields(structType reflect.Type, parent string) []field
 	return infos
 }
 
-func (l *Loader) processStructField(field reflect.StructField, parent string) *[]fieldInfo {
+func (l *Loader) processStructField(field reflect.StructField, parent string, path []string) *[]fieldInfo {
 	fieldType := l.getFieldType(field.Type)
 	name := l.resolveFieldName(field)
 
@@ -73,14 +86,41 @@ func (l *Loader) processStructField(field reflect.StructField, parent string) *[
 		return nil
 	}
 
-	if fieldType.Kind() == reflect.Struct {
-		return l.processNestedStruct(field, fieldType, name, parent)
+	at := path
+	key, keyed := l.documentKey(field)
+	if keyed {
+		at = append(append([]string{}, path...), key)
 	}
 
-	return &[]fieldInfo{{
-		field: field,
-		name:  name,
-	}}
+	if fieldType.Kind() == reflect.Struct && fieldType != timeType {
+		return l.processNestedStruct(field, fieldType, name, parent, at)
+	}
+
+	info := fieldInfo{field: field, name: name}
+	if keyed {
+		info.path = at
+	}
+	if l.options.exactEnvTags {
+		if _, tagged := field.Tag.Lookup(envTag); !tagged {
+			info.name = ""
+		}
+		if info.name == "" && info.path == nil {
+			return nil
+		}
+	}
+	return &[]fieldInfo{info}
+}
+
+// documentKey is the field's key in the document, from the tag WithDocument names.
+func (l *Loader) documentKey(field reflect.StructField) (string, bool) {
+	if l.options.documentTag == "" {
+		return "", false
+	}
+	key, ok := field.Tag.Lookup(l.options.documentTag)
+	if !ok || key == "" || key == "-" {
+		return "", false
+	}
+	return key, true
 }
 
 func (l *Loader) getFieldType(t reflect.Type) reflect.Type {
@@ -90,16 +130,18 @@ func (l *Loader) getFieldType(t reflect.Type) reflect.Type {
 	return t
 }
 
-func (l *Loader) processNestedStruct(field reflect.StructField, fieldType reflect.Type, name, parent string) *[]fieldInfo {
-	subFields := l.getStructFields(fieldType, joinParent(parent, name))
+func (l *Loader) processNestedStruct(field reflect.StructField, fieldType reflect.Type, name, parent string, path []string) *[]fieldInfo {
+	subFields := l.fieldsAt(fieldType, joinParent(parent, name), path)
 	if len(subFields) == 0 {
 		return nil
 	}
 
 	result := make([]fieldInfo, 0, len(subFields))
 	for _, sf := range subFields {
-		sf.field.Index = append(field.Index, sf.field.Index...)
-		sf.name = name + "_" + sf.name
+		sf.field.Index = append(append([]int{}, field.Index...), sf.field.Index...)
+		if !l.options.exactEnvTags && sf.name != "" {
+			sf.name = name + "_" + sf.name
+		}
 		result = append(result, sf)
 	}
 	return &result
