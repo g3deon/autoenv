@@ -208,6 +208,16 @@ err := loader.Load(&cfg)
 `loader.Export(&cfg)` turns the document into the variables that give the same settings, for a platform that takes
 variables only.
 
+## Development
+
+With [just](https://just.systems); `just` alone lists every recipe.
+
+```sh
+just install   # dependencies
+just check     # format, vet, build and tests, as CI does
+just example   # run examples/basic_usage
+```
+
 ## License
 
 MIT © 2025 G3deon, Inc.
